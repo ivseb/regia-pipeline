@@ -50,7 +50,7 @@ jobs:
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event != 'pull_request' &&
        startsWith(github.event.workflow_run.head_branch, 'v'))
-    uses: ivseb/regia-pipeline/.github/workflows/vulnerabilita.yml@v1
+    uses: ivseb/regia-pipeline/.github/workflows/vulnerabilita.yml@main
     with:
       service: shop
       regia-url: https://regia.example.org
@@ -60,6 +60,8 @@ jobs:
     secrets:
       regia-token: ${{ secrets.REGIA_TOKEN }}
 ```
+
+Per ora si usa `@main`: è la versione aggiornata, con tutti gli input qui sotto. Quando ci saranno rilasci con un tag stabile, basterà sostituire `@main` con il tag.
 
 ### Input
 

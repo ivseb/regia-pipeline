@@ -1,0 +1,84 @@
+# Vulnerabilità per Regia, versione per Gitea Actions: da copiare in .gitea/workflows/ del
+# repository e adattare in SERVIZIO (il nome del servizio in Regia) e REGIA_URL. Serve il segreto
+# REGIA_TOKEN (token API di Regia con «Inviare i dati delle pipeline»): nel repository, o una volta
+# sola per l'utente o l'organizzazione proprietaria.
+#
+# Analizza il sorgente al commit di main (versione git-1a2b3c4) con syft e grype e manda a Regia
+# l'SBOM e l'analisi: a ogni push su main, ogni settimana (le CVE nuove escono senza commit nuovi) e
+# quando lo chiede Regia («Rilancia l'analisi», con il motore delle operazioni Gitea).
+name: vulnerabilita-regia
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "11 7 * * 1"
+  workflow_dispatch:
+    inputs:
+      regia_operation: { type: string, required: false }
+      cve: { type: string, required: false }
+      package: { type: string, required: false }
+      fix_branch: { type: string, required: false }
+      environment: { type: string, required: false }
+
+concurrency:
+  group: vulnerabilita-regia
+  cancel-in-progress: true
+
+jobs:
+  analisi:
+    runs-on: ubuntu-latest
+    env:
+      SERVIZIO: nome-del-servizio
+      REGIA_URL: https://regia.example.org
+      REGIA_TOKEN: ${{ secrets.REGIA_TOKEN }}
+      OPERAZIONE: ${{ inputs.regia_operation }}
+      RUN_URL: ${{ gitea.server_url }}/${{ gitea.repository }}/actions/runs/${{ gitea.run_number }}
+    steps:
+      - name: Strumenti (jq, syft, grype)
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          if ! command -v jq >/dev/null; then
+            curl -sSfL -o "$RUNNER_TEMP/bin/jq" https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-amd64
+            chmod +x "$RUNNER_TEMP/bin/jq"
+          fi
+          curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b "$RUNNER_TEMP/bin"
+          curl -sSfL https://raw.githubusercontent.com/anchore/grype/main/install.sh | sh -s -- -b "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Regia, l'analisi è partita
+        if: inputs.regia_operation != ''
+        run: |
+          jq -nc --arg u "$RUN_URL" '{status:"running", url:$u}' |
+            curl -fsS -X POST "${REGIA_URL%/}/api/v1/devsecops/ops/requests/$OPERAZIONE/status" \
+              -H 'Content-Type: application/json' -H "Authorization: Bearer $REGIA_TOKEN" --data-binary @-
+
+      - uses: actions/checkout@v4
+
+      - name: SBOM e analisi
+        run: |
+          set -euo pipefail
+          VERSIONE="git-$(git rev-parse --short=7 HEAD)"
+          echo "Analizzo $SERVIZIO $VERSIONE"
+          syft scan dir:. -o cyclonedx-json=sbom.cdx.json
+          grype sbom:sbom.cdx.json -o json --file grype.json
+          echo "Componenti: $(jq '.components | length' sbom.cdx.json), vulnerabilità: $(jq '.matches | length' grype.json)"
+          svc=$(jq -nc --arg n "$SERVIZIO" --arg r "$GITHUB_REPOSITORY" '{name:$n, repository:$r, provider:"gitea"}')
+          post() {
+            curl -fsS -X POST "${REGIA_URL%/}/api/v1/devsecops/$1" -H 'Content-Type: application/json' \
+              -H 'Content-Encoding: gzip' -H "Authorization: Bearer $REGIA_TOKEN" --data-binary @-
+            echo
+          }
+          jq -nc --argjson s "$svc" --slurpfile d sbom.cdx.json --arg v "$VERSIONE" \
+            '{format:"regia.devsecops/v1", service:$s, version:$v, document:$d[0]}' | gzip | post sboms
+          jq -nc --argjson s "$svc" --slurpfile r grype.json --arg v "$VERSIONE" \
+            '{format:"regia.devsecops/v1", service:$s, version:$v, scanner:"grype", scanned_at:(now | todate), report:$r[0]}' |
+            gzip | post vuln-reports
+
+      - name: Regia, com'è andata
+        if: always() && inputs.regia_operation != ''
+        env:
+          ESITO: ${{ job.status == 'success' && 'succeeded' || 'failed' }}
+        run: |
+          jq -nc --arg s "$ESITO" --arg u "$RUN_URL" '{status:$s, url:$u}' |
+            curl -fsS -X POST "${REGIA_URL%/}/api/v1/devsecops/ops/requests/$OPERAZIONE/status" \
+              -H 'Content-Type: application/json' -H "Authorization: Bearer $REGIA_TOKEN" --data-binary @-

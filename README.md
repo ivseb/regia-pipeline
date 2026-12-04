@@ -80,3 +80,7 @@ Il riepilogo dell'esecuzione mostra quante vulnerabilità ci sono per gravità. 
 ### «Rilancia l'analisi» da Regia
 
 In Regia, **Configurazione → Vulnerabilità → Azioni consentite**: azione «Rilancia l'analisi», motore GitHub Actions, file `.github/workflows/regia-vulnerabilita.yml`, ramo `main`. La sicurezza approva il contenuto del file; Regia lo avvia con la GitHub App «azioni», oppure con un token che può solo avviare i workflow.
+
+## Gitea Actions
+
+Per i repository su Gitea c'è [`gitea/vulnerabilita.yml`](gitea/vulnerabilita.yml): un workflow da copiare in `.gitea/workflows/` e adattare in `SERVIZIO` e `REGIA_URL`. Analizza il sorgente al commit di `main` (versione `git-1a2b3c4`) a ogni push, ogni settimana e quando lo chiede Regia. Il segreto `REGIA_TOKEN` si può mettere una volta sola per l'utente o l'organizzazione di Gitea, invece che in ogni repository.

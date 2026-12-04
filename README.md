@@ -67,11 +67,13 @@ jobs:
 |---|---|---|
 | `service` | sì | il nome del servizio in Regia |
 | `regia-url` | sì | l'indirizzo di Regia |
-| `image` | no | l'immagine senza tag; il tag è la versione. Vuoto: si analizza il sorgente |
-| `version` | no | la versione; vuoto: l'ultimo rilascio pubblicato il cui tag corrisponde a `tag-pattern` |
+| `image` | no | l'immagine senza tag; il tag è la versione. Vuoto: si analizza il sorgente, al tag (o al commit) della versione |
+| `version` | no | la versione, anche col prefisso (`v2.8.1`); vuoto: la sceglie `version-from` |
+| `version-from` | no | `releases` (predefinito): l'ultimo rilascio pubblicato il cui tag corrisponde a `tag-pattern`; `tags`: il tag più alto che corrisponde (per chi tagga senza fare rilasci); `commit`: l'ultimo commit del ramo principale, versione `git-1a2b3c4` (per chi non tagga) |
 | `tag-pattern` | no | i tag dei rilasci veri, come glob (`v[0-9]*`) |
 | `tag-prefix` | no | il prefisso da togliere dal tag (`v`) |
 | `regia-operation` | no | la richiesta di Regia (`OP-12`) |
+| `runner` | no | dove gira il job: `ubuntu-latest` (predefinito) o l'etichetta di un runner self-hosted |
 
 Il riepilogo dell'esecuzione mostra quante vulnerabilità ci sono per gravità. Un errore di Regia (token, rete) fa fallire il job: così si vede subito.
 

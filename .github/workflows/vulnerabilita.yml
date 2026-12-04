@@ -23,9 +23,16 @@ on:
         type: string
         default: ""
       version:
-        description: Versione da analizzare. Vuoto = l'ultimo rilascio che corrisponde a tag-pattern.
+        description: Versione da analizzare (anche col prefisso, v2.8.1). Vuoto = la sceglie version-from.
         type: string
         default: ""
+      version-from:
+        description: >-
+          Da dove prendere la versione quando version è vuoto: releases (l'ultimo rilascio pubblicato
+          che corrisponde a tag-pattern), tags (il tag più alto che corrisponde a tag-pattern) o
+          commit (il commit del ramo principale, per chi non fa rilasci: git-1a2b3c4).
+        type: string
+        default: releases
       tag-pattern:
         description: I tag dei rilasci veri, come glob (v[0-9]*).
         type: string
@@ -38,6 +45,10 @@ on:
         description: Il numero della richiesta di Regia (OP-12), quando l'analisi la avvia Regia.
         type: string
         default: ""
+      runner:
+        description: Dove gira il job (ubuntu-latest, o l'etichetta di un runner self-hosted).
+        type: string
+        default: ubuntu-latest
     secrets:
       regia-token:
         description: Token API di Regia con il permesso «Inviare i dati delle pipeline» (devsecops.write).
@@ -49,7 +60,7 @@ permissions:
 jobs:
   analisi:
     name: SBOM e vulnerabilità
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     env:
       REGIA_URL: ${{ inputs.regia-url }}
       REGIA_TOKEN: ${{ secrets.regia-token }}
@@ -68,28 +79,57 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSIONE: ${{ inputs.version }}
+          DA: ${{ inputs.version-from }}
           PATTERN: ${{ inputs.tag-pattern }}
           PREFISSO: ${{ inputs.tag-prefix }}
         run: |
-          if [ -z "$VERSIONE" ]; then
-            # I rilasci pubblicati, dal più recente: il primo il cui tag corrisponde al pattern.
-            for tag in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-                --jq '.[] | select(.draft | not) | select(.prerelease | not) | .tag_name'); do
-              # shellcheck disable=SC2053
-              if [[ $tag == $PATTERN ]]; then VERSIONE=$tag; break; fi
+          # ref è quello che si analizza quando non c'è un'immagine: il tag del rilascio, o il commit.
+          ref=""
+          if [ -n "$VERSIONE" ]; then
+            # Una versione data: il tag è lei stessa (v2.8.1) o lei col prefisso (2.8.1 → v2.8.1).
+            for t in "$VERSIONE" "$PREFISSO$VERSIONE"; do
+              if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$t" --silent 2>/dev/null; then ref=$t; break; fi
             done
+          else
+            case "$DA" in
+              releases)
+                # I rilasci pubblicati, dal più recente: il primo il cui tag corrisponde al pattern.
+                for tag in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+                    --jq '.[] | select(.draft | not) | select(.prerelease | not) | .tag_name'); do
+                  # shellcheck disable=SC2053
+                  if [[ $tag == $PATTERN ]]; then VERSIONE=$tag; break; fi
+                done
+                ref=$VERSIONE ;;
+              tags)
+                VERSIONE=$(gh api --paginate "repos/$GITHUB_REPOSITORY/tags?per_page=100" --jq '.[].name' |
+                  while read -r tag; do
+                    # shellcheck disable=SC2053
+                    if [[ $tag == $PATTERN ]]; then echo "$tag"; fi
+                  done | sort -V | tail -n 1)
+                ref=$VERSIONE ;;
+              commit)
+                ref=$(gh api "repos/$GITHUB_REPOSITORY/commits/HEAD" --jq .sha)
+                VERSIONE="git-${ref:0:7}" ;;
+              *)
+                echo "::error::version-from vale releases, tags o commit, non «$DA»"
+                exit 1 ;;
+            esac
           fi
           if [ -z "$VERSIONE" ]; then
-            echo "::error::nessun rilascio con un tag che corrisponde a «$PATTERN»"
+            echo "::error::nessuna versione: nessun tag che corrisponde a «$PATTERN» (version-from: $DA)"
             exit 1
           fi
           VERSIONE=${VERSIONE#"$PREFISSO"}
           echo "versione=$VERSIONE" >> "$GITHUB_OUTPUT"
-          echo "Versione analizzata: $VERSIONE"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "Versione analizzata: $VERSIONE${ref:+ (da $ref)}"
 
       - name: Sorgente
         if: inputs.image == ''
         uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.versione.outputs.ref }}
+          persist-credentials: false
 
       - name: Installa syft e grype
         run: |

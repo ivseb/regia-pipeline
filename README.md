@@ -1,0 +1,80 @@
+# regia-pipeline
+
+Workflow riusabili di GitHub Actions che mandano a [Regia](https://github.com/ivseb/regia) quello che serve per governare le vulnerabilità: l'elenco dei componenti (SBOM) e le vulnerabilità trovate, della versione rilasciata.
+
+## `vulnerabilita.yml`: SBOM e vulnerabilità
+
+Genera l'SBOM CycloneDX con [syft](https://github.com/anchore/syft) e lo analizza con [grype](https://github.com/anchore/grype). Analizza un'immagine pubblicata oppure, senza immagine, il sorgente del repository. Poi invia a Regia l'SBOM (`POST /api/v1/devsecops/sboms`) e il report (`POST /api/v1/devsecops/vuln-reports`).
+
+Lo stesso job copre tre casi:
+
+- **dopo un rilascio**: la versione appena pubblicata;
+- **ogni settimana**: le CVE scoperte dopo il rilascio, sulla versione in produzione;
+- **«Rilancia l'analisi» da Regia**: Regia avvia il workflow con `regia_operation` e il job le dice quando parte e com'è finita.
+
+### Cosa serve
+
+1. In Regia, **Profilo → Token API**: un token con il permesso «Inviare i dati delle pipeline» (`devsecops.write`), creato nell'organizzazione giusta.
+2. Nel repository, **Settings → Secrets and variables → Actions**: il segreto `REGIA_TOKEN` con quel token.
+3. Il workflow qui sotto in `.github/workflows/regia-vulnerabilita.yml`.
+
+### Esempio
+
+```yaml
+name: Vulnerabilità (Regia)
+
+on:
+  # Dopo la pubblicazione dell'immagine di un rilascio (tag v…).
+  workflow_run:
+    workflows: ["Docker Build and Push"]
+    types: [completed]
+  # Ogni settimana, la versione in produzione.
+  schedule:
+    - cron: "41 6 * * 1"
+  # A mano, o da Regia («Rilancia l'analisi»): gli input sono quelli che Regia manda.
+  workflow_dispatch:
+    inputs:
+      regia_operation: { type: string, required: false }
+      cve: { type: string, required: false }
+      package: { type: string, required: false }
+      fix_branch: { type: string, required: false }
+      environment: { type: string, required: false }
+
+permissions:
+  contents: read
+
+jobs:
+  vulnerabilita:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event != 'pull_request' &&
+       startsWith(github.event.workflow_run.head_branch, 'v'))
+    uses: ivseb/regia-pipeline/.github/workflows/vulnerabilita.yml@v1
+    with:
+      service: shop
+      regia-url: https://regia.example.org
+      image: docker.io/acme/shop
+      version: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_branch || '' }}
+      regia-operation: ${{ inputs.regia_operation }}
+    secrets:
+      regia-token: ${{ secrets.REGIA_TOKEN }}
+```
+
+### Input
+
+| Input | Obbligatorio | Cosa |
+|---|---|---|
+| `service` | sì | il nome del servizio in Regia |
+| `regia-url` | sì | l'indirizzo di Regia |
+| `image` | no | l'immagine senza tag; il tag è la versione. Vuoto: si analizza il sorgente |
+| `version` | no | la versione; vuoto: l'ultimo rilascio pubblicato il cui tag corrisponde a `tag-pattern` |
+| `tag-pattern` | no | i tag dei rilasci veri, come glob (`v[0-9]*`) |
+| `tag-prefix` | no | il prefisso da togliere dal tag (`v`) |
+| `regia-operation` | no | la richiesta di Regia (`OP-12`) |
+
+Il riepilogo dell'esecuzione mostra quante vulnerabilità ci sono per gravità. Un errore di Regia (token, rete) fa fallire il job: così si vede subito.
+
+### «Rilancia l'analisi» da Regia
+
+In Regia, **Configurazione → Vulnerabilità → Azioni consentite**: azione «Rilancia l'analisi», motore GitHub Actions, file `.github/workflows/regia-vulnerabilita.yml`, ramo `main`. La sicurezza approva il contenuto del file; Regia lo avvia con la GitHub App «azioni», oppure con un token che può solo avviare i workflow.

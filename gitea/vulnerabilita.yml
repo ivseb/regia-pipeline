@@ -32,6 +32,7 @@ jobs:
       REGIA_URL: https://regia.example.org
       REGIA_TOKEN: ${{ secrets.REGIA_TOKEN }}
       OPERAZIONE: ${{ inputs.regia_operation }}
+      AMBIENTE: ${{ inputs.environment }}
       RUN_URL: ${{ gitea.server_url }}/${{ gitea.repository }}/actions/runs/${{ gitea.run_number }}
     steps:
       - name: Strumenti (jq, syft, grype)
@@ -70,8 +71,10 @@ jobs:
           }
           jq -nc --argjson s "$svc" --slurpfile d sbom.cdx.json --arg v "$VERSIONE" \
             '{format:"regia.devsecops/v1", service:$s, version:$v, document:$d[0]}' | gzip | post sboms
-          jq -nc --argjson s "$svc" --slurpfile r grype.json --arg v "$VERSIONE" \
-            '{format:"regia.devsecops/v1", service:$s, version:$v, scanner:"grype", scanned_at:(now | todate), report:$r[0]}' |
+          # Il ramo analizzato e, quando lo dice Regia («Rilancia l'analisi»), l'ambiente.
+          jq -nc --argjson s "$svc" --slurpfile r grype.json --arg v "$VERSIONE" --arg b "$GITHUB_REF_NAME" --arg e "$AMBIENTE" \
+            '{format:"regia.devsecops/v1", service:$s, version:$v, scanner:"grype", scanned_at:(now | todate), report:$r[0]}
+              + (if $b != "" then {branch:$b} else {} end) + (if $e != "" then {environment:$e} else {} end)' |
             gzip | post vuln-reports
 
       - name: Regia, com'è andata

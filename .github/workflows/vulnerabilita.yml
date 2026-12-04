@@ -41,6 +41,19 @@ on:
         description: Il prefisso del tag da togliere per avere la versione (v2.8.1 → 2.8.1).
         type: string
         default: "v"
+      environment:
+        description: >-
+          L'ambiente in cui gira la versione analizzata (prod, pre…), quando lo si sa: per esempio
+          l'analisi settimanale della versione in produzione. Se Regia non ha mai visto deploy del
+          servizio in quell'ambiente, l'analisi fa da dichiarazione. Vuoto = non detto.
+        type: string
+        default: ""
+      branch:
+        description: >-
+          Il ramo analizzato, per le analisi dei rami (develop, release/2.6): in Regia sono «in
+          arrivo», fuori dai numeri e senza scadenze. Vuoto = una versione rilasciata.
+        type: string
+        default: ""
       regia-operation:
         description: Il numero della richiesta di Regia (OP-12), quando l'analisi la avvia Regia.
         type: string
@@ -161,6 +174,8 @@ jobs:
         env:
           SERVIZIO: ${{ inputs.service }}
           VERSIONE: ${{ steps.versione.outputs.versione }}
+          AMBIENTE: ${{ inputs.environment }}
+          RAMO: ${{ inputs.branch }}
         run: |
           set -euo pipefail
           svc=$(jq -nc --arg n "$SERVIZIO" --arg r "$GITHUB_REPOSITORY" '{name:$n, repository:$r, provider:"github"}')
@@ -171,8 +186,9 @@ jobs:
           }
           jq -nc --argjson s "$svc" --slurpfile d sbom.cdx.json --arg v "$VERSIONE" \
             '{format:"regia.devsecops/v1", service:$s, version:$v, document:$d[0]}' | gzip | post sboms
-          jq -nc --argjson s "$svc" --slurpfile r grype.json --arg v "$VERSIONE" \
-            '{format:"regia.devsecops/v1", service:$s, version:$v, scanner:"grype", scanned_at:(now | todate), report:$r[0]}' |
+          jq -nc --argjson s "$svc" --slurpfile r grype.json --arg v "$VERSIONE" --arg e "$AMBIENTE" --arg b "$RAMO" \
+            '{format:"regia.devsecops/v1", service:$s, version:$v, scanner:"grype", scanned_at:(now | todate), report:$r[0]}
+              + (if $e != "" then {environment:$e} else {} end) + (if $b != "" then {branch:$b} else {} end)' |
             gzip | post vuln-reports
 
       - name: Regia, com'è andata

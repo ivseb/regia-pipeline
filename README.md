@@ -72,6 +72,8 @@ jobs:
 | `version-from` | no | `releases` (predefinito): l'ultimo rilascio pubblicato il cui tag corrisponde a `tag-pattern`; `tags`: il tag più alto che corrisponde (per chi tagga senza fare rilasci); `commit`: l'ultimo commit del ramo principale, versione `git-1a2b3c4` (per chi non tagga) |
 | `tag-pattern` | no | i tag dei rilasci veri, come glob (`v[0-9]*`) |
 | `tag-prefix` | no | il prefisso da togliere dal tag (`v`) |
+| `environment` | no | l'ambiente in cui gira la versione analizzata (`prod`), quando lo si sa: per esempio l'analisi settimanale della produzione. Se Regia non ha mai visto deploy del servizio lì, l'analisi fa da dichiarazione; se li ha visti valgono quelli. Un nome diverso da quelli di Regia si collega con gli alias (Prepara → «Ambienti e rami») |
+| `branch` | no | il ramo, per le analisi dei rami (`develop`, `release/2.6`): in Regia sono «in arrivo», senza scadenze e fuori dai numeri; nella matrice compaiono solo i rami duraturi |
 | `regia-operation` | no | la richiesta di Regia (`OP-12`) |
 | `runner` | no | dove gira il job: `ubuntu-latest` (predefinito) o l'etichetta di un runner self-hosted |
 
@@ -83,4 +85,4 @@ In Regia, **Configurazione → Vulnerabilità → Azioni consentite**: azione «
 
 ## Gitea Actions
 
-Per i repository su Gitea c'è [`gitea/vulnerabilita.yml`](gitea/vulnerabilita.yml): un workflow da copiare in `.gitea/workflows/` e adattare in `SERVIZIO` e `REGIA_URL`. Analizza il sorgente al commit di `main` (versione `git-1a2b3c4`) a ogni push, ogni settimana e quando lo chiede Regia. Il segreto `REGIA_TOKEN` si può mettere una volta sola per l'utente o l'organizzazione di Gitea, invece che in ogni repository.
+Per i repository su Gitea c'è [`gitea/vulnerabilita.yml`](gitea/vulnerabilita.yml): un workflow da copiare in `.gitea/workflows/` e adattare in `SERVIZIO` e `REGIA_URL`. Analizza il sorgente al commit di `main` (versione `git-1a2b3c4`) a ogni push, ogni settimana e quando lo chiede Regia. Manda anche il ramo analizzato e, quando l'analisi la chiede Regia per un ambiente, quell'ambiente. Il segreto `REGIA_TOKEN` si può mettere una volta sola per l'utente o l'organizzazione di Gitea, invece che in ogni repository.
